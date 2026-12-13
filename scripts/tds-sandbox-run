@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Root-owned sudo entry point; accepts only Python or shell code and always drops UID."""
+import os
+import grp
+import pwd
+import resource
+import signal
+import subprocess
+import sys
+import tempfile
+
+MAX_CODE = 1_000_000
+MAX_CAPTURE = 16_000
+WORK = "/var/lib/tds-agent-sandbox/work"
+VENV = "/var/lib/tds-agent-sandbox/project/.venv/bin/python"
+running_child = None
+
+
+def fail(message: str, status: int = 2) -> None:
+    print(message, file=sys.stderr)
+    raise SystemExit(status)
+
+
+def terminate(signum, _frame) -> None:
+    if running_child is not None:
+        try:
+            os.killpg(running_child.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    raise SystemExit(128 + signum)
+
+
+def main() -> None:
+    if os.geteuid() != 0 or len(sys.argv) != 3 or sys.argv[1] not in {"python", "shell"}:
+        fail("Invalid sandbox invocation")
+    try:
+        timeout = min(max(int(sys.argv[2]), 1), 30)
+    except ValueError:
+        fail("Invalid timeout")
+    source = sys.stdin.buffer.read(MAX_CODE + 1)
+    if len(source) > MAX_CODE:
+        fail("Code input exceeds 1 MB")
+    account = pwd.getpwnam("tds-sandbox")
+    command = [VENV, "-I", "-"] if sys.argv[1] == "python" else ["/bin/sh"]
+
+    def limits_and_drop() -> None:
+        os.setgroups([grp.getgrnam("tds-share").gr_gid])
+        os.setgid(account.pw_gid)
+        os.setuid(account.pw_uid)
+        os.umask(0o007)
+        os.setsid()
+        resource.setrlimit(resource.RLIMIT_CPU, (timeout, timeout + 1))
+        resource.setrlimit(resource.RLIMIT_AS, (512 * 1024 * 1024, 512 * 1024 * 1024))
+        resource.setrlimit(resource.RLIMIT_NPROC, (64, 64))
+        resource.setrlimit(resource.RLIMIT_FSIZE, (16 * 1024 * 1024, 16 * 1024 * 1024))
+        resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+
+    env = {"HOME": "/var/lib/tds-agent-sandbox", "PATH": VENV.rsplit("/", 1)[0] + ":/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8"}
+    signal.signal(signal.SIGTERM, terminate)
+    signal.signal(signal.SIGINT, terminate)
+    with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
+        global running_child
+        running_child = subprocess.Popen(
+            command, cwd=WORK, env=env, stdin=subprocess.PIPE, stdout=stdout, stderr=stderr,
+            preexec_fn=limits_and_drop,
+        )
+        try:
+            running_child.communicate(source, timeout=timeout + 1)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(running_child.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            running_child.wait()
+            print("[process timed out]", file=sys.stderr)
+            status = 124
+        else:
+            status = running_child.returncode
+        stdout.seek(0)
+        stderr.seek(0)
+        out = stdout.read(MAX_CAPTURE)
+        err = stderr.read(MAX_CAPTURE)
+        sys.stdout.buffer.write(out)
+        sys.stderr.buffer.write(err)
+        if stdout.tell() > MAX_CAPTURE or os.fstat(stdout.fileno()).st_size > MAX_CAPTURE:
+            print("[output truncated]", file=sys.stderr)
+        if os.fstat(stderr.fileno()).st_size > MAX_CAPTURE:
+            print("[stderr truncated]", file=sys.stderr)
+    raise SystemExit(status)
+
+
+if __name__ == "__main__":
+    main()

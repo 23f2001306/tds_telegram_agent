@@ -1,0 +1,25 @@
+[Unit]
+Description=Persistent Telegram course-task assistant
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=tds-agent
+Group=tds-agent
+WorkingDirectory=/opt/tds-agent
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/local/bin/uv run --frozen tds-agent run
+Restart=always
+RestartSec=5
+UMask=0077
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/opt/tds-agent/data /var/lib/tds-agent-sandbox/work
+StandardOutput=journal
+StandardError=journal
+SupplementaryGroups=tds-share
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,34 @@
+[project]
+name = "tds-telegram-agent"
+version = "0.1.0"
+description = "A persistent, sandboxed Telegram course-task assistant"
+requires-python = ">=3.11"
+dependencies = [
+    "openai>=1.68,<3",
+    "numpy>=2.2,<3",
+    "pandas>=2.2,<3",
+    "pillow>=11,<13",
+    "python-dotenv>=1.0,<2",
+    "sympy>=1.13,<2",
+    "telethon>=1.39,<2",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3,<9",
+    "pytest-asyncio>=0.25,<2",
+]
+
+[project.scripts]
+tds-agent = "tds_agent.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["tds_agent"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]

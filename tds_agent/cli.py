@@ -12,6 +12,7 @@ from .model import Model
 from .sandbox import DockerSandbox, Sandbox, UserSandbox
 from .store import TaskStore
 from .telegram import TelegramGateway, create_client, list_groups, run_service, sign_in
+from .watcher import run_watcher
 
 
 def _sandbox(config: Config) -> Sandbox:
@@ -61,11 +62,11 @@ async def _doctor(config: Config) -> bool:
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="tds-agent")
-    parser.add_argument("command", choices=["run", "sign-in", "list-groups", "doctor"])
+    parser.add_argument("command", choices=["run", "sign-in", "list-groups", "doctor", "watch"])
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     try:
-        config = Config.from_env()
+        config = Config.from_env(require_telegram=args.command != "watch")
         if args.command in {"run", "doctor"}:
             config.require_runtime()
         if args.command == "sign-in":
@@ -75,6 +76,9 @@ def main() -> None:
         elif args.command == "doctor":
             if not asyncio.run(_doctor(config)):
                 raise SystemExit(1)
+        elif args.command == "watch":
+            config.require_watcher()
+            asyncio.run(run_watcher(config))
         else:
             asyncio.run(_run(config))
     except ValueError as exc:

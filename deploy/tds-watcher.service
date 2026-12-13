@@ -1,0 +1,25 @@
+[Unit]
+Description=GA6 browser availability watcher
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=tds-agent
+Group=tds-agent
+WorkingDirectory=/opt/tds-agent
+Environment=PYTHONUNBUFFERED=1
+Environment=PLAYWRIGHT_BROWSERS_PATH=/opt/tds-agent/data/ms-playwright
+ExecStart=/usr/local/bin/uv run --frozen tds-agent watch
+Restart=always
+RestartSec=10
+UMask=0077
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/opt/tds-agent/data
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

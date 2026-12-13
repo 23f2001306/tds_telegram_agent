@@ -7,6 +7,7 @@ A persistent Telethon user-account worker for tasks delivered by `@tdsiitmbot`. 
 - Accepts task starts only from the resolved `@tdsiitmbot` account. Messages from the P2 group are passed to the model as untrusted context and never start tasks.
 - Gives the model isolated Python, shell, message read/send, file send, wait-for-message, bot-button, image-inspection, and optional GitHub publishing tools. Bot sends/files and Saved Messages reports are reviewed before sending.
 - When configured, can create one repository per task under the authenticated GitHub account and push only explicitly selected workspace files. Repository visibility is operator-controlled and defaults to private.
+- Includes an independent Playwright watcher service for the GA6 page. It polls for a visible chart, persists each closed-to-open transition in SQLite, and does not open or reuse the Telegram session.
 - Keeps task IDs, status, deadlines, sent-message IDs, and completion summaries in SQLite. It ignores duplicate bot message IDs, resumes pending unexpired work after restart, routes bot replies that quote a recorded answer to that task, and caps corrections.
 - Runs task handling concurrently so a long task does not block incoming updates. API/network requests retry a bounded number of times; Telegram flood waits are respected.
 - Uses only `bot`, `group`, and `saved` as send destinations. Inline-button clicks are restricted to the task bot.
@@ -23,7 +24,7 @@ Group messages, task text, attachments, model-written code, and tool output are 
 
    The installer detects `apt`, `dnf`, `yum`, `apk`, `pacman`, or `zypper`; installs system packages and `uv`; installs Python 3.12 with uv; attempts to add 1 GiB swap on low-memory hosts; installs the app with `uv sync --frozen`; then tests a real Docker container. Docker is selected only when its daemon is available and the actual container computes the expected sample hash. Otherwise it installs and tests the dedicated unprivileged-user backend. If that backend cannot run the sample and prove it cannot open `.env`, installation stops. The selected backend is recorded in `/etc/tds-agent/backend` and printed.
 
-   The installer copies app files to `/opt/tds-agent`, creates `/opt/tds-agent/.env` only if it does not exist, and never copies over the `data` directory. Existing `.env`, SQLite data, and Telegram session files are preserved on reruns. It enables a systemd or OpenRC service, or installs a cron `@reboot` supervisor, but does not start the worker before credentials and sign-in are configured.
+   The installer copies app files to `/opt/tds-agent`, creates `/opt/tds-agent/.env` only if it does not exist, and never copies over the `data` directory. Existing `.env`, SQLite data, browser profile, and Telegram session files are preserved on reruns. On systemd hosts it enables both the Telegram worker and GA6 watcher; neither is started by the installer. On apt systems it installs Playwright Chromium dependencies; on other systems, install the browser's OS dependencies for that distribution.
 
 2. Edit `/opt/tds-agent/.env` as the service user. Fill in:
 
@@ -85,6 +86,15 @@ Group messages, task text, attachments, model-written code, and tool output are 
 | Start | `sudo systemctl start tds-agent` | `sudo rc-service tds-agent start` | `sudo sh -c 'nohup runuser -u tds-agent -- /opt/tds-agent/deploy/supervisor.sh >> /var/log/tds-agent.log 2>&1 </dev/null &'` |
 | Disable at boot | `sudo systemctl disable tds-agent` | `sudo rc-update del tds-agent default` | Remove `/etc/cron.d/tds-agent` |
 
+The GA6 watcher is a separate systemd service on systemd hosts:
+
+```sh
+sudo systemctl start tds-watcher
+sudo journalctl -u tds-watcher -f
+```
+
+It reads `WATCH_URL`, `WATCH_INTERVAL_SECONDS`, `WATCH_RELOAD_SECONDS`, `WATCH_NO_CHART_TEXT`, and `WATCH_CHART_SELECTOR` from `.env`. Its persistent Chromium profile and `watcher.sqlite3` state database are under `/opt/tds-agent/data`; protect that directory as credential-bearing data. A detected chart is recorded once per closed-to-open transition and logged with an event ID. This initial watcher milestone only detects and records availability; task solving, GitHub publishing, and form submission are not wired into it yet.
+
 Task text and model answers are not logged. SQLite task records and the Telegram session live below `/opt/tds-agent/data`.
 
 ## Sandbox boundaries and operational notes
@@ -94,7 +104,7 @@ Task text and model answers are not logged. SQLite task records and the Telegram
 - Both backends intentionally allow internet access for course tasks. Their environment is explicitly reduced to a small allowlist, so the agent's GitHub token and other environment secrets are not inherited. They are resource-limited OS/container sandboxes, not a defense against kernel vulnerabilities or a malicious VPS administrator. Review tasks and host security; do not put unrelated secrets in the sandbox work directory.
 - A send is marked as in-flight before its network call. If the process crashes during an ambiguous Telegram send, that task is not automatically replayed to avoid sending the same answer twice; check Saved Messages and the bot before manually retrying.
 - Task deadlines are parsed from phrases such as `within 10 minutes` and explicit `Deadline: 13 Dec, 05:56 am IST` timestamps (IST, UTC, or GMT). A date without a year is interpreted in the current year; absent a recognizable deadline, a 10-minute window is assumed. The worker stops accepting a task near its deadline and also applies `TASK_MAX_SECONDS`.
-- Only responses that reply to a recorded outgoing answer can be unambiguously routed as correction feedback. Other new bot messages are treated as new task candidates.
+- **Task-trigger filtering limitation:** every new message from `@tdsiitmbot` that is not a reply to a recorded outgoing answer is treated as a task candidate. This includes non-task bot replies triggered manually by the user; the agent does not currently filter by task format or by what caused the bot to send it. Messages sent by the user or P2 group do not start tasks.
 - Set `MAX_REVIEW_REJECTIONS`, `MAX_CORRECTIONS`, `MAX_TOOL_CALLS`, and `TASK_MAX_SECONDS` in `.env` to tune bounds. Tool calls use code from the model and can access the internet; the execution environment is not a trusted computer.
 
 ## Development and tests

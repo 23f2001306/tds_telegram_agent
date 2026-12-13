@@ -88,6 +88,13 @@ if [ ! -e "$APP_DIR/.env" ]; then
 fi
 install -d -o tds-agent -g tds-agent -m 0700 "$APP_DIR/data"
 runuser -u tds-agent -- env UV_PYTHON_INSTALL_DIR=/opt/uv-python uv sync --frozen --directory "$APP_DIR"
+if [ "$PM" = apt ]; then
+    uv run --frozen --directory "$APP_DIR" playwright install-deps chromium
+fi
+runuser -u tds-agent -- env \
+    UV_PYTHON_INSTALL_DIR=/opt/uv-python \
+    PLAYWRIGHT_BROWSERS_PATH="$APP_DIR/data/ms-playwright" \
+    uv run --frozen --directory "$APP_DIR" playwright install chromium
 
 ACTIVE=none
 if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
@@ -128,12 +135,14 @@ echo "Active sandbox backend: $ACTIVE"
 
 if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
     install -o root -g root -m 0644 "$APP_DIR/deploy/tds-agent.service" /etc/systemd/system/tds-agent.service
+    install -o root -g root -m 0644 "$APP_DIR/deploy/tds-watcher.service" /etc/systemd/system/tds-watcher.service
     if [ "$ACTIVE" = docker ]; then
         sed -i 's/SupplementaryGroups=tds-share/SupplementaryGroups=tds-share docker/' /etc/systemd/system/tds-agent.service
     fi
     systemctl daemon-reload
     systemctl enable tds-agent.service
-    echo "Service installed for systemd (not started until .env is configured)."
+    systemctl enable tds-watcher.service
+    echo "Services installed for systemd (not started; start tds-agent and tds-watcher when ready)."
 elif command -v rc-update >/dev/null 2>&1 && command -v rc-service >/dev/null 2>&1; then
     RUNUSER=$(command -v runuser)
     cat > /etc/init.d/tds-agent <<'EOF'

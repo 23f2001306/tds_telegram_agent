@@ -28,17 +28,24 @@ class Config:
     max_tool_calls: int = 30
     max_review_rejections: int = 3
     max_corrections: int = 2
+    watch_url: str = "https://exam.sanand.workers.dev/tds-2026-09-ga6"
+    watch_interval_seconds: int = 30
+    watch_reload_seconds: int = 300
+    watch_profile_dir: Path = Path("data/browser-profile")
+    watch_database_path: Path = Path("data/watcher.sqlite3")
+    watch_no_chart_text: str = "No chart currently available."
+    watch_chart_selector: str = "canvas, svg, [role='img']"
 
     @classmethod
-    def from_env(cls, env_file: str | Path = ".env") -> "Config":
+    def from_env(cls, env_file: str | Path = ".env", *, require_telegram: bool = True) -> "Config":
         load_dotenv(env_file)
-        required = ("TELEGRAM_API_ID", "TELEGRAM_API_HASH")
+        required = ("TELEGRAM_API_ID", "TELEGRAM_API_HASH") if require_telegram else ()
         missing = [key for key in required if not os.getenv(key)]
         if missing:
             raise ValueError(f"Missing required .env settings: {', '.join(missing)}")
         return cls(
-            api_id=int(os.environ["TELEGRAM_API_ID"]),
-            api_hash=os.environ["TELEGRAM_API_HASH"],
+            api_id=int(os.getenv("TELEGRAM_API_ID", "0") or "0"),
+            api_hash=os.getenv("TELEGRAM_API_HASH", ""),
             bot_username=os.getenv("TELEGRAM_BOT_USERNAME", "tdsiitmbot").lstrip("@"),
             group_id=int(os.getenv("TELEGRAM_GROUP_ID", "0") or "0"),
             base_url=os.getenv("OPENAI_BASE_URL", "https://aipipe.org/openrouter/v1"),
@@ -56,6 +63,13 @@ class Config:
             max_tool_calls=int(os.getenv("MAX_TOOL_CALLS", "30")),
             max_review_rejections=int(os.getenv("MAX_REVIEW_REJECTIONS", "3")),
             max_corrections=int(os.getenv("MAX_CORRECTIONS", "2")),
+            watch_url=os.getenv("WATCH_URL", "https://exam.sanand.workers.dev/tds-2026-09-ga6"),
+            watch_interval_seconds=int(os.getenv("WATCH_INTERVAL_SECONDS", "30")),
+            watch_reload_seconds=int(os.getenv("WATCH_RELOAD_SECONDS", "300")),
+            watch_profile_dir=Path(os.getenv("WATCH_PROFILE_DIR", "data/browser-profile")),
+            watch_database_path=Path(os.getenv("WATCH_DATABASE_PATH", "data/watcher.sqlite3")),
+            watch_no_chart_text=os.getenv("WATCH_NO_CHART_TEXT", "No chart currently available."),
+            watch_chart_selector=os.getenv("WATCH_CHART_SELECTOR", "canvas, svg, [role='img']"),
         )
 
     def require_runtime(self) -> None:
@@ -72,3 +86,20 @@ class Config:
             missing.append("REVIEWER_MODEL")
         if missing:
             raise ValueError(f"Missing required .env settings: {', '.join(missing)}")
+
+    def require_watcher(self) -> None:
+        from urllib.parse import urlparse
+
+        parsed = urlparse(self.watch_url)
+        if parsed.scheme != "https" or parsed.hostname != "exam.sanand.workers.dev":
+            raise ValueError("WATCH_URL must use HTTPS on exam.sanand.workers.dev.")
+        if parsed.username or parsed.password:
+            raise ValueError("WATCH_URL must not contain credentials.")
+        if parsed.path.rstrip("/") != "/tds-2026-09-ga6":
+            raise ValueError("WATCH_URL must point to the GA6 assignment.")
+        if not 10 <= self.watch_interval_seconds <= 600:
+            raise ValueError("WATCH_INTERVAL_SECONDS must be between 10 and 600.")
+        if self.watch_reload_seconds < self.watch_interval_seconds:
+            raise ValueError("WATCH_RELOAD_SECONDS must be at least WATCH_INTERVAL_SECONDS.")
+        if not self.watch_no_chart_text.strip() or not self.watch_chart_selector.strip():
+            raise ValueError("Watcher status text and chart selector must not be empty.")

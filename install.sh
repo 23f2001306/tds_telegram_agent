@@ -138,6 +138,7 @@ if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
     install -o root -g root -m 0644 "$APP_DIR/deploy/tds-watcher.service" /etc/systemd/system/tds-watcher.service
     if [ "$ACTIVE" = docker ]; then
         sed -i 's/SupplementaryGroups=tds-share/SupplementaryGroups=tds-share docker/' /etc/systemd/system/tds-agent.service
+        sed -i 's/SupplementaryGroups=tds-share/SupplementaryGroups=tds-share docker/' /etc/systemd/system/tds-watcher.service
     fi
     systemctl daemon-reload
     systemctl enable tds-agent.service

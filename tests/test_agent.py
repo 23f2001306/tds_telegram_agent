@@ -141,6 +141,23 @@ async def test_model_api_failure_retries():
 
 
 @pytest.mark.asyncio
+async def test_model_accepts_browser_specific_tools():
+    instance = object.__new__(Model)
+    instance.model = "configured"
+    captured = {}
+
+    async def create(**kwargs):
+        captured.update(kwargs)
+        return "ok"
+
+    instance.client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    tool_schema = [{"type": "function", "function": {"name": "inspect_page"}}]
+    assert await instance.chat_with_tools([], tool_schema) == "ok"
+    assert captured["tools"] == tool_schema
+    assert captured["tool_choice"] == "auto"
+
+
+@pytest.mark.asyncio
 async def test_duplicate_task_message_is_not_answered_twice(tmp_path):
     model = FakeModel([None])
     agent = make_agent(tmp_path, model)
@@ -202,7 +219,7 @@ async def test_both_production_backend_adapters_enforce_expected_invocation(monk
     assert "GITHUB_TOKEN" not in calls[0][1]["env"]
     local = UserSandbox(tmp_path / "user", runner="/trusted/runner")
     assert (await local.run("shell", "echo ok")).returncode == 0
-    assert calls[1][0] == ["sudo", "-n", "/trusted/runner", "shell", "30"]
+    assert calls[1][0] == ["sudo", "-n", "/trusted/runner", "shell", "30", str(local.workdir)]
     assert "GITHUB_TOKEN" not in calls[1][1]["env"]
     with pytest.raises(ValueError):
         await local.run("other", "nope")

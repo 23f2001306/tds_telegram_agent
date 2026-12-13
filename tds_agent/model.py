@@ -43,6 +43,9 @@ class Model:
     async def chat(self, messages: list[dict[str, Any]]) -> Any:
         return await self._complete(model=self.model, messages=messages, tools=TOOLS, tool_choice="auto")
 
+    async def chat_with_tools(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> Any:
+        return await self._complete(model=self.model, messages=messages, tools=tools, tool_choice="auto")
+
     async def review(self, task: str, answer: str) -> tuple[bool, str]:
         response = await self._complete(
             model=self.reviewer_model,

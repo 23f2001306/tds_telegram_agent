@@ -18,6 +18,7 @@ usermod -a -G "$SHARE_GROUP" "$RUNNER_USER"
 install -d -o "$RUNNER_USER" -g "$SHARE_GROUP" -m 0710 "$RUNNER_HOME"
 install -d -o "$RUNNER_USER" -g "$RUNNER_USER" -m 0750 "$RUNNER_HOME/home"
 install -d -o "$RUNNER_USER" -g "$SHARE_GROUP" -m 2770 "$RUNNER_HOME/work"
+install -d -o "$RUNNER_USER" -g "$SHARE_GROUP" -m 2770 "$RUNNER_HOME/watch"
 install -o root -g root -m 0755 "$APP_DIR/scripts/tds-sandbox-run" /usr/local/bin/tds-sandbox-run
 install -d -o "$RUNNER_USER" -g "$RUNNER_USER" -m 0750 "$RUNNER_HOME/project"
 install -o "$RUNNER_USER" -g "$RUNNER_USER" -m 0644 "$APP_DIR/pyproject.toml" "$APP_DIR/uv.lock" "$RUNNER_HOME/project/"

@@ -17,7 +17,8 @@ UMask=0077
 PrivateTmp=true
 ProtectSystem=full
 ProtectHome=true
-ReadWritePaths=/opt/tds-agent/data
+ReadWritePaths=/opt/tds-agent/data /var/lib/tds-agent-sandbox/watch
+SupplementaryGroups=tds-share
 StandardOutput=journal
 StandardError=journal
 

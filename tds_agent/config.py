@@ -32,9 +32,14 @@ class Config:
     watch_interval_seconds: int = 30
     watch_reload_seconds: int = 300
     watch_profile_dir: Path = Path("data/browser-profile")
+    watch_auth_state: Path = Path("data/browser-auth.json")
     watch_database_path: Path = Path("data/watcher.sqlite3")
     watch_no_chart_text: str = "No chart currently available."
     watch_chart_selector: str = "canvas, svg, img, [role='img']"
+    watch_sandbox_workdir: Path = Path("/var/lib/tds-agent-sandbox/watch")
+    watch_github_visibility: str = "public"
+    watch_task_max_seconds: int = 360
+    watch_vision_model: str = ""
 
     @classmethod
     def from_env(cls, env_file: str | Path = ".env", *, require_telegram: bool = True) -> "Config":
@@ -67,12 +72,19 @@ class Config:
             watch_interval_seconds=int(os.getenv("WATCH_INTERVAL_SECONDS", "30")),
             watch_reload_seconds=int(os.getenv("WATCH_RELOAD_SECONDS", "300")),
             watch_profile_dir=Path(os.getenv("WATCH_PROFILE_DIR", "data/browser-profile")),
+            watch_auth_state=Path(os.getenv("WATCH_AUTH_STATE", "data/browser-auth.json")),
             watch_database_path=Path(os.getenv("WATCH_DATABASE_PATH", "data/watcher.sqlite3")),
             watch_no_chart_text=os.getenv("WATCH_NO_CHART_TEXT", "No chart currently available."),
             watch_chart_selector=os.getenv(
                 "WATCH_CHART_SELECTOR",
                 "canvas, svg, img, [role='img']",
             ),
+            watch_sandbox_workdir=Path(
+                os.getenv("WATCH_SANDBOX_WORKDIR", "/var/lib/tds-agent-sandbox/watch")
+            ),
+            watch_github_visibility=os.getenv("WATCH_GITHUB_VISIBILITY", "public").lower(),
+            watch_task_max_seconds=int(os.getenv("WATCH_TASK_MAX_SECONDS", "360")),
+            watch_vision_model=os.getenv("WATCH_VISION_MODEL", ""),
         )
 
     def require_runtime(self) -> None:
@@ -90,7 +102,7 @@ class Config:
         if missing:
             raise ValueError(f"Missing required .env settings: {', '.join(missing)}")
 
-    def require_watcher(self) -> None:
+    def require_watch_url(self) -> None:
         from urllib.parse import urlparse
 
         parsed = urlparse(self.watch_url)
@@ -106,3 +118,18 @@ class Config:
             raise ValueError("WATCH_RELOAD_SECONDS must be at least WATCH_INTERVAL_SECONDS.")
         if not self.watch_no_chart_text.strip() or not self.watch_chart_selector.strip():
             raise ValueError("Watcher status text and chart selector must not be empty.")
+
+    def require_watcher(self) -> None:
+        self.require_watch_url()
+        sandbox_root = Path("/var/lib/tds-agent-sandbox/watch").resolve()
+        sandbox_path = self.watch_sandbox_workdir.resolve()
+        if sandbox_path != sandbox_root and sandbox_root not in sandbox_path.parents:
+            raise ValueError("WATCH_SANDBOX_WORKDIR must be inside /var/lib/tds-agent-sandbox/watch.")
+        if not self.api_key or not self.model:
+            raise ValueError("The watcher requires OPENAI_API_KEY and OPENAI_MODEL.")
+        if not self.github_token:
+            raise ValueError("The watcher requires GITHUB_TOKEN to publish the task repository.")
+        if self.watch_github_visibility not in {"public", "private"}:
+            raise ValueError("WATCH_GITHUB_VISIBILITY must be public or private.")
+        if not 30 <= self.watch_task_max_seconds <= 900:
+            raise ValueError("WATCH_TASK_MAX_SECONDS must be between 30 and 900.")

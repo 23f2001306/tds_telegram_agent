@@ -16,6 +16,7 @@ usermod -a -G "$SHARE_GROUP" tds-agent
 install -d -o "$RUNNER_USER" -g "$SHARE_GROUP" -m 0710 "$RUNNER_HOME"
 install -d -o "$RUNNER_USER" -g "$RUNNER_USER" -m 0750 "$RUNNER_HOME/home"
 install -d -o "$RUNNER_USER" -g "$SHARE_GROUP" -m 2770 "$RUNNER_HOME/work"
+install -d -o "$RUNNER_USER" -g "$SHARE_GROUP" -m 2770 "$RUNNER_HOME/watch"
 
 RUNNER_UID=$(id -u "$RUNNER_USER")
 SHARE_GID=$(getent group "$SHARE_GROUP" | cut -d: -f3)

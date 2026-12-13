@@ -7,7 +7,7 @@ A persistent Telethon user-account worker for tasks delivered by `@tdsiitmbot`. 
 - Accepts task starts only from the resolved `@tdsiitmbot` account. Messages from the P2 group are passed to the model as untrusted context and never start tasks.
 - Gives the model isolated Python, shell, message read/send, file send, wait-for-message, bot-button, image-inspection, and optional GitHub publishing tools. Bot sends/files and Saved Messages reports are reviewed before sending.
 - When configured, can create one repository per task under the authenticated GitHub account and push only explicitly selected workspace files. Repository visibility is operator-controlled and defaults to private.
-- Includes an independent Playwright watcher service for the GA6 page. It polls for a visible chart, persists each closed-to-open transition in SQLite, and does not open or reuse the Telegram session.
+- Includes an independent Playwright watcher service for the GA6 page. When a chart opens, it gives the configured model scoped browser controls and an isolated sandbox, publishes selected files to one GitHub repository, places the repository URL in the exam answer, and saves once for grader confirmation. It does not open or reuse the Telegram session.
 - Keeps task IDs, status, deadlines, sent-message IDs, and completion summaries in SQLite. It ignores duplicate bot message IDs, resumes pending unexpired work after restart, routes bot replies that quote a recorded answer to that task, and caps corrections.
 - Runs task handling concurrently so a long task does not block incoming updates. API/network requests retry a bounded number of times; Telegram flood waits are respected.
 - Uses only `bot`, `group`, and `saved` as send destinations. Inline-button clicks are restricted to the task bot.
@@ -86,14 +86,36 @@ Group messages, task text, attachments, model-written code, and tool output are 
 | Start | `sudo systemctl start tds-agent` | `sudo rc-service tds-agent start` | `sudo sh -c 'nohup runuser -u tds-agent -- /opt/tds-agent/deploy/supervisor.sh >> /var/log/tds-agent.log 2>&1 </dev/null &'` |
 | Disable at boot | `sudo systemctl disable tds-agent` | `sudo rc-update del tds-agent default` | Remove `/etc/cron.d/tds-agent` |
 
-The GA6 watcher is a separate systemd service on systemd hosts:
+The GA6 watcher is a separate systemd service on systemd hosts. Sign into GA6 once on a desktop browser, then transfer Playwright's browser auth state to the VM; do not put the email password in `.env`. On a computer with a graphical desktop, from the project directory, install Chromium and run:
+
+```sh
+uv run playwright install chromium
+uv run tds-agent watch-login
+```
+
+Complete Google/email sign-in in the opened browser. The command writes `data/browser-auth.json`, which contains login cookies and local storage and must be treated as a credential: do not commit, upload to a public location, or share it. The watcher requires `OPENAI_API_KEY`, `OPENAI_MODEL`, and `GITHUB_TOKEN` in the existing `/opt/tds-agent/.env`; it uses `WATCH_GITHUB_VISIBILITY` (public by default) without changing the Telegram agent's repository visibility. Set `WATCH_VISION_MODEL` to a provider-supported vision model if `OPENAI_MODEL` cannot interpret screenshots.
+
+Copy the auth file over SSH, install it with service-user-only permissions, then remove the staging copy:
+
+```sh
+scp data/browser-auth.json azureuser@<VM-IP>:~/browser-auth.json
+ssh azureuser@<VM-IP>
+sudo systemctl stop tds-watcher
+sudo install -o tds-agent -g tds-agent -m 0600 /home/azureuser/browser-auth.json /opt/tds-agent/data/browser-auth.json
+rm /home/azureuser/browser-auth.json
+sudo systemctl start tds-watcher
+sudo journalctl -u tds-watcher -f
+```
+
+Run the watcher only after deploying the code that supports `watch-login`. It loads `WATCH_AUTH_STATE` (default `/opt/tds-agent/data/browser-auth.json`) and checks that the saved GA6 session is authenticated; if the session expires, sign in again and replace the file. The watcher also saves refreshed browser state after periodic reloads. Protect `/opt/tds-agent/data` as credential-bearing data.
 
 ```sh
 sudo systemctl start tds-watcher
 sudo journalctl -u tds-watcher -f
 ```
 
-It reads `WATCH_URL`, `WATCH_INTERVAL_SECONDS`, `WATCH_RELOAD_SECONDS`, `WATCH_NO_CHART_TEXT`, and `WATCH_CHART_SELECTOR` from `.env`. Its persistent Chromium profile and `watcher.sqlite3` state database are under `/opt/tds-agent/data`; protect that directory as credential-bearing data. A detected chart is recorded once per closed-to-open transition and logged with an event ID. This initial watcher milestone only detects and records availability; task solving, GitHub publishing, and form submission are not wired into it yet.
+It reads `WATCH_URL`, `WATCH_INTERVAL_SECONDS`, `WATCH_RELOAD_SECONDS`, `WATCH_NO_CHART_TEXT`, `WATCH_CHART_SELECTOR`, `WATCH_SANDBOX_WORKDIR`, `WATCH_GITHUB_VISIBILITY`, `WATCH_TASK_MAX_SECONDS`, and optional `WATCH_VISION_MODEL` from `.env`. Its persistent Chromium profile and `watcher.sqlite3` state database are under `/opt/tds-agent/data`; protect that directory as credential-bearing data. The watcher records each closed-to-open transition and processes a detected event once.
+A crash during a task is marked interrupted rather than replayed, avoiding duplicate public repositories or exam submissions.
 
 Task text and model answers are not logged. SQLite task records and the Telegram session live below `/opt/tds-agent/data`.
 

@@ -12,21 +12,22 @@ from .model import Model
 from .sandbox import DockerSandbox, Sandbox, UserSandbox
 from .store import TaskStore
 from .telegram import TelegramGateway, create_client, list_groups, run_service, sign_in
-from .watcher import run_watcher
+from .watcher import run_watch_login, run_watcher
 
 
-def _sandbox(config: Config) -> Sandbox:
+def _sandbox(config: Config, workdir: Path | None = None) -> Sandbox:
     selected_file = Path("/etc/tds-agent/backend")
     selected = selected_file.read_text().strip() if selected_file.is_file() else config.sandbox_backend
+    workspace = workdir or config.sandbox_workdir
     if selected == "docker":
         import grp
         import pwd
 
         runner_uid = pwd.getpwnam("tds-sandbox").pw_uid
         share_gid = grp.getgrnam("tds-share").gr_gid
-        return DockerSandbox(config.docker_image, config.sandbox_workdir, f"{runner_uid}:{share_gid}")
+        return DockerSandbox(config.docker_image, workspace, f"{runner_uid}:{share_gid}")
     if selected == "user":
-        return UserSandbox(config.sandbox_workdir)
+        return UserSandbox(workspace)
     raise RuntimeError("No tested sandbox backend selected; run sudo ./install.sh and inspect its isolation test.")
 
 
@@ -62,11 +63,11 @@ async def _doctor(config: Config) -> bool:
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="tds-agent")
-    parser.add_argument("command", choices=["run", "sign-in", "list-groups", "doctor", "watch"])
+    parser.add_argument("command", choices=["run", "sign-in", "list-groups", "doctor", "watch", "watch-login"])
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     try:
-        config = Config.from_env(require_telegram=args.command != "watch")
+        config = Config.from_env(require_telegram=args.command not in {"watch", "watch-login"})
         if args.command in {"run", "doctor"}:
             config.require_runtime()
         if args.command == "sign-in":
@@ -78,7 +79,10 @@ def main() -> None:
                 raise SystemExit(1)
         elif args.command == "watch":
             config.require_watcher()
-            asyncio.run(run_watcher(config))
+            asyncio.run(run_watcher(config, lambda workdir: _sandbox(config, workdir)))
+        elif args.command == "watch-login":
+            config.require_watch_url()
+            asyncio.run(run_watch_login(config))
         else:
             asyncio.run(_run(config))
     except ValueError as exc:

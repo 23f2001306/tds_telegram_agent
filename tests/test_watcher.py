@@ -9,12 +9,16 @@ from tds_agent.watcher import WatcherStore, chart_is_available
 
 
 class FakeLocator:
-    def __init__(self, text="", visible=False):
+    def __init__(self, text="", visible=False, attribute=None):
         self.text = text
         self.visible = visible
+        self.attribute = attribute
 
     async def inner_text(self, timeout=None):
         return self.text
+
+    async def get_attribute(self, name):
+        return self.attribute if name == "data-status" else None
 
     async def count(self):
         return int(self.visible)
@@ -25,20 +29,42 @@ class FakeLocator:
     async def is_visible(self):
         return self.visible
 
+    def locator(self, selector):
+        return self.chart if selector else self
+
 
 class FakePage:
-    def __init__(self, text, chart_visible):
-        self.body = FakeLocator(text=text)
+    def __init__(
+        self,
+        text,
+        chart_visible,
+        *,
+        status="running",
+        questions_text="Question content",
+        form_visible=True,
+    ):
+        self.body = FakeLocator(text=text, attribute=status)
+        self.form = FakeLocator(visible=form_visible)
+        self.questions = FakeLocator(text=questions_text, visible=form_visible)
         self.chart = FakeLocator(visible=chart_visible)
+        self.questions.chart = self.chart
 
     def locator(self, selector):
-        return self.body if selector == "body" else self.chart
+        return {
+            "body": self.body,
+            "#exam-form": self.form,
+            "#questions": self.questions,
+        }.get(selector, self.chart)
 
 
 @pytest.mark.asyncio
 async def test_chart_detection_requires_chart_and_absence_of_closed_message():
     closed, _ = await chart_is_available(
-        FakePage("No chart currently available.", chart_visible=True),
+        FakePage(
+            "No chart currently available.",
+            chart_visible=True,
+            questions_text="No chart currently available.",
+        ),
         "No chart currently available.",
         "canvas, svg",
     )
@@ -55,6 +81,27 @@ async def test_chart_detection_requires_chart_and_absence_of_closed_message():
     assert not closed
     assert not absent
     assert opened and text == "The task page is ready."
+
+
+@pytest.mark.asyncio
+async def test_chart_detection_rejects_loading_or_inactive_exam_page():
+    loading, _ = await chart_is_available(
+        FakePage(
+            "Loading questions...",
+            chart_visible=True,
+            status=None,
+            questions_text="",
+        ),
+        "No chart currently available.",
+        "svg",
+    )
+    inactive, _ = await chart_is_available(
+        FakePage("No chart text", chart_visible=True, status="pending"),
+        "No chart currently available.",
+        "svg",
+    )
+    assert not loading
+    assert not inactive
 
 
 def test_watcher_store_records_only_closed_to_open_transitions(tmp_path: Path):

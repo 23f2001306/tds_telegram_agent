@@ -34,7 +34,7 @@ class Config:
     watch_profile_dir: Path = Path("data/browser-profile")
     watch_database_path: Path = Path("data/watcher.sqlite3")
     watch_no_chart_text: str = "No chart currently available."
-    watch_chart_selector: str = "canvas, svg, [role='img']"
+    watch_chart_selector: str = "canvas, svg, img, [role='img']"
 
     @classmethod
     def from_env(cls, env_file: str | Path = ".env", *, require_telegram: bool = True) -> "Config":
@@ -69,7 +69,10 @@ class Config:
             watch_profile_dir=Path(os.getenv("WATCH_PROFILE_DIR", "data/browser-profile")),
             watch_database_path=Path(os.getenv("WATCH_DATABASE_PATH", "data/watcher.sqlite3")),
             watch_no_chart_text=os.getenv("WATCH_NO_CHART_TEXT", "No chart currently available."),
-            watch_chart_selector=os.getenv("WATCH_CHART_SELECTOR", "canvas, svg, [role='img']"),
+            watch_chart_selector=os.getenv(
+                "WATCH_CHART_SELECTOR",
+                "canvas, svg, img, [role='img']",
+            ),
         )
 
     def require_runtime(self) -> None:

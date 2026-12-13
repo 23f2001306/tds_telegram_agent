@@ -13,7 +13,7 @@ fi
 if command -v apt-get >/dev/null 2>&1; then
     PM=apt
     apt-get update
-    DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl git sudo util-linux coreutils python3 cron
+    DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl git sudo util-linux coreutils python3 cron libatomic1
 elif command -v dnf >/dev/null 2>&1; then
     PM=dnf
     dnf install -y ca-certificates curl git sudo util-linux coreutils python3 cronie

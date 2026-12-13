@@ -69,11 +69,23 @@ class WatcherStore:
 
 
 async def chart_is_available(page: Any, unavailable_text: str, chart_selector: str) -> tuple[bool, str]:
-    page_text = await page.locator("body").inner_text(timeout=15_000)
+    body = page.locator("body")
+    page_text = await body.inner_text(timeout=15_000)
     if unavailable_text.casefold() in page_text.casefold():
         return False, page_text
 
-    charts = page.locator(chart_selector)
+    if await body.get_attribute("data-status") not in {"running", "admin"}:
+        return False, page_text
+
+    exam_form = page.locator("#exam-form")
+    questions = page.locator("#questions")
+    if not await exam_form.is_visible() or not await questions.is_visible():
+        return False, page_text
+    question_text = await questions.inner_text(timeout=15_000)
+    if not question_text.strip() or unavailable_text.casefold() in question_text.casefold():
+        return False, page_text
+
+    charts = questions.locator(chart_selector)
     for index in range(await charts.count()):
         if await charts.nth(index).is_visible():
             return True, page_text

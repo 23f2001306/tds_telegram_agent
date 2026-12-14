@@ -134,8 +134,6 @@ class DockerSandbox(Sandbox):
         self.workdir = workdir.resolve()
         self.user = user
         self.workdir.mkdir(parents=True, exist_ok=True)
-        if os.name != "nt":
-            self.workdir.chmod(0o2770)
 
     async def run(self, mode: str, code: str, timeout: int = COMMAND_TIMEOUT) -> CommandResult:
         if mode not in {"python", "shell"}:
@@ -175,8 +173,6 @@ class UserSandbox(Sandbox):
     def __init__(self, workdir: Path, runner: str = "/usr/local/bin/tds-sandbox-run"):
         self.workdir = workdir.resolve()
         self.workdir.mkdir(parents=True, exist_ok=True)
-        if os.name != "nt":
-            self.workdir.chmod(0o2770)
         self.runner = runner
 
     async def run(self, mode: str, code: str, timeout: int = COMMAND_TIMEOUT) -> CommandResult:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -223,6 +224,21 @@ async def test_both_production_backend_adapters_enforce_expected_invocation(monk
     assert "GITHUB_TOKEN" not in calls[1][1]["env"]
     with pytest.raises(ValueError):
         await local.run("other", "nope")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX directory permissions are unavailable")
+def test_sandboxes_do_not_chmod_installer_managed_workdirs(monkeypatch, tmp_path):
+    docker_workdir = tmp_path / "docker"
+    user_workdir = tmp_path / "user"
+    docker_workdir.mkdir()
+    user_workdir.mkdir()
+
+    def deny_chmod(_path, *_args, **_kwargs):
+        raise PermissionError("work directory is owned by the sandbox account")
+
+    monkeypatch.setattr(Path, "chmod", deny_chmod)
+    DockerSandbox("image", docker_workdir)
+    UserSandbox(user_workdir, runner="/trusted/runner")
 
 
 def test_task_deadline_parsing():

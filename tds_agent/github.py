@@ -67,11 +67,23 @@ class GitHubPublisher:
                 "name": name,
                 "description": description[:350],
                 "private": self.visibility == "private",
-                "auto_init": False,
+                "auto_init": True,
             },
         )
         repo_path = f"/repos/{urllib.parse.quote(owner, safe='')}/{urllib.parse.quote(name, safe='')}"
         try:
+            branch = repo.get("default_branch") or "main"
+            branch_path = urllib.parse.quote(branch, safe="")
+            ref_path = f"{repo_path}/git/ref/heads/{branch_path}"
+            parent_ref = self._request("GET", ref_path)
+            parent_sha = parent_ref.get("object", {}).get("sha")
+            if not isinstance(parent_sha, str) or not parent_sha:
+                raise RuntimeError("GitHub did not return the initialized repository commit.")
+            parent_commit = self._request("GET", f"{repo_path}/git/commits/{parent_sha}")
+            base_tree = parent_commit.get("tree", {}).get("sha")
+            if not isinstance(base_tree, str) or not base_tree:
+                raise RuntimeError("GitHub did not return the initialized repository tree.")
+
             tree_entries = []
             for path, content, executable in files:
                 blob = self._request(
@@ -85,21 +97,24 @@ class GitHubPublisher:
                     "type": "blob",
                     "sha": blob["sha"],
                 })
-            tree = self._request("POST", repo_path + "/git/trees", {"tree": tree_entries})
+            tree = self._request(
+                "POST",
+                repo_path + "/git/trees",
+                {"base_tree": base_tree, "tree": tree_entries},
+            )
             commit = self._request(
                 "POST",
                 repo_path + "/git/commits",
-                {"message": "Initial commit", "tree": tree["sha"], "parents": []},
+                {"message": "Publish selected task files", "tree": tree["sha"], "parents": [parent_sha]},
             )
-            branch = repo.get("default_branch") or "main"
             self._request(
-                "POST",
-                repo_path + "/git/refs",
-                {"ref": f"refs/heads/{branch}", "sha": commit["sha"]},
+                "PATCH",
+                f"{repo_path}/git/refs/heads/{branch_path}",
+                {"sha": commit["sha"], "force": False},
             )
         except Exception as exc:
             raise RuntimeError(
-                f"Repository {owner}/{name} was created, but pushing its initial commit failed."
+                f"Repository {owner}/{name} was created, but publishing its selected files failed."
             ) from exc
         return str(repo.get("html_url") or f"https://github.com/{owner}/{name}")
 

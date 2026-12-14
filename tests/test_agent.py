@@ -259,13 +259,19 @@ async def test_github_publisher_creates_private_repo_with_only_explicit_files(tm
             return {"login": "student"}
         if path == "/user/repos":
             return {"html_url": "https://github.com/student/task-project", "default_branch": "main"}
+        if method == "GET" and path.endswith("/git/ref/heads/main"):
+            return {"object": {"sha": "parent-commit"}}
+        if method == "GET" and path.endswith("/git/commits/parent-commit"):
+            return {"tree": {"sha": "base-tree"}}
         if path.endswith("/git/blobs"):
             return {"sha": f"blob-{len(calls)}"}
         if path.endswith("/git/trees"):
             return {"sha": "tree-sha"}
-        if path.endswith("/git/commits"):
+        if method == "POST" and path.endswith("/git/commits"):
             return {"sha": "commit-sha"}
-        return {"ref": "refs/heads/main"}
+        if method == "PATCH" and path.endswith("/git/refs/heads/main"):
+            return {"ref": "refs/heads/main"}
+        raise AssertionError(f"Unexpected GitHub request: {method} {path}")
 
     publisher = GitHubPublisher("secret-token")
     publisher._request = request
@@ -276,8 +282,13 @@ async def test_github_publisher_creates_private_repo_with_only_explicit_files(tm
     assert result == "https://github.com/student/task-project"
     create_payload = next(payload for _, path, payload in calls if path == "/user/repos")
     assert create_payload["private"] is True
+    assert create_payload["auto_init"] is True
     tree = next(payload for _, path, payload in calls if path.endswith("/git/trees"))
+    assert tree["base_tree"] == "base-tree"
     assert [entry["path"] for entry in tree["tree"]] == ["README.md"]
+    commit = next(payload for method, path, payload in calls if method == "POST" and path.endswith("/git/commits"))
+    assert commit["parents"] == ["parent-commit"]
+    assert any(method == "PATCH" and path.endswith("/git/refs/heads/main") for method, path, _ in calls)
     assert all("secret-token" not in repr(payload) for _, _, payload in calls)
 
 

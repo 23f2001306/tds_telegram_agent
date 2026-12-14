@@ -54,7 +54,7 @@ Python Telegram user-account agent for `@tdsiitmbot`, using Telethon and an Open
 - Running `cd /opt/tds-agent` as `azureuser` fails. Run service-user commands with a login home reset:
 
   ```sh
-  sudo -H -u tds-agent sh -c 'cd /opt/tds-agent && /usr/local/bin/uv run --frozen tds-agent list-groups'
+  sudo -H -u tds-agent sh -c 'cd /opt/tds-agent && /opt/tds-agent/.venv/bin/python -m tds_agent.cli list-groups'
   ```
 
   Use the same pattern for `sign-in` and `doctor`. `-H` matters: without it, `uv` tried to read `/home/azureuser/uv.toml` and failed with permission denied.

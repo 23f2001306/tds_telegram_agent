@@ -13,7 +13,7 @@ cleanup() {
 trap cleanup EXIT INT TERM
 echo "$$" > "$PID_FILE"
 while :; do
-    setsid /usr/local/bin/uv run --frozen tds-agent run &
+    setsid /opt/tds-agent/.venv/bin/python -m tds_agent.cli run &
     CHILD=$!
     wait "$CHILD" || true
     CHILD=

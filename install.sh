@@ -87,14 +87,13 @@ if [ ! -e "$APP_DIR/.env" ]; then
     echo "Created $APP_DIR/.env; edit it with your Telegram and model settings before starting."
 fi
 install -d -o tds-agent -g tds-agent -m 0700 "$APP_DIR/data"
-runuser -u tds-agent -- env UV_PYTHON_INSTALL_DIR=/opt/uv-python uv sync --frozen --directory "$APP_DIR"
+runuser -u tds-agent -- env UV_PYTHON_INSTALL_DIR=/opt/uv-python uv sync --frozen --no-install-project --directory "$APP_DIR"
 if [ "$PM" = apt ]; then
-    uv run --frozen --directory "$APP_DIR" playwright install-deps chromium
+    "$APP_DIR/.venv/bin/python" -m playwright install-deps chromium
 fi
 runuser -u tds-agent -- env \
-    UV_PYTHON_INSTALL_DIR=/opt/uv-python \
     PLAYWRIGHT_BROWSERS_PATH="$APP_DIR/data/ms-playwright" \
-    uv run --frozen --directory "$APP_DIR" playwright install chromium
+    "$APP_DIR/.venv/bin/python" -m playwright install chromium
 
 ACTIVE=none
 if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then

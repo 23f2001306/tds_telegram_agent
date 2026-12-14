@@ -22,7 +22,7 @@ Group messages, task text, attachments, model-written code, and tool output are 
    sudo ./install.sh
    ```
 
-   The installer detects `apt`, `dnf`, `yum`, `apk`, `pacman`, or `zypper`; installs system packages and `uv`; installs Python 3.12 with uv; attempts to add 1 GiB swap on low-memory hosts; installs the app with `uv sync --frozen`; then tests a real Docker container. Docker is selected only when its daemon is available and the actual container computes the expected sample hash. Otherwise it installs and tests the dedicated unprivileged-user backend. If that backend cannot run the sample and prove it cannot open `.env`, installation stops. The selected backend is recorded in `/etc/tds-agent/backend` and printed.
+   The installer detects `apt`, `dnf`, `yum`, `apk`, `pacman`, or `zypper`; installs system packages and `uv`; installs Python 3.12 with uv; attempts to add 1 GiB swap on low-memory hosts; installs locked dependencies with `uv sync --frozen --no-install-project`; then tests a real Docker container. The application runs directly from `/opt/tds-agent` with its virtualenv Python, avoiding a package build during deployment. Docker is selected only when its daemon is available and the actual container computes the expected sample hash. Otherwise it installs and tests the dedicated unprivileged-user backend. If that backend cannot run the sample and prove it cannot open `.env`, installation stops. The selected backend is recorded in `/etc/tds-agent/backend` and printed.
 
    The installer copies app files to `/opt/tds-agent`, creates `/opt/tds-agent/.env` only if it does not exist, and never copies over the `data` directory. Existing `.env`, SQLite data, browser profile, and Telegram session files are preserved on reruns. On systemd hosts it enables both the Telegram worker and GA6 watcher; neither is started by the installer. On apt systems it installs Playwright Chromium dependencies; on other systems, install the browser's OS dependencies for that distribution.
 
@@ -42,8 +42,8 @@ Group messages, task text, attachments, model-written code, and tool output are 
 
    ```sh
    cd /opt/tds-agent
-   sudo -u tds-agent /usr/local/bin/uv run --frozen tds-agent sign-in
-   sudo -u tds-agent /usr/local/bin/uv run --frozen tds-agent list-groups
+   sudo -u tds-agent /opt/tds-agent/.venv/bin/python -m tds_agent.cli sign-in
+   sudo -u tds-agent /opt/tds-agent/.venv/bin/python -m tds_agent.cli list-groups
    ```
 
    Enter the phone, Telegram code, and (if prompted) two-step-verification password only in the terminal prompt. The code/password are not written to logs. The session is stored in `/opt/tds-agent/data/telegram.session`; protect and back up that file as a credential. Set the exact P2 group ID in `.env`.
@@ -52,7 +52,7 @@ Group messages, task text, attachments, model-written code, and tool output are 
 
    ```sh
    cd /opt/tds-agent
-   sudo -u tds-agent /usr/local/bin/uv run --frozen tds-agent doctor
+   sudo -u tds-agent /opt/tds-agent/.venv/bin/python -m tds_agent.cli doctor
    ```
 
    Doctor checks authorization, reads the configured group, tests both models and function calling, verifies GitHub authentication when configured, computes the sample Git hash in the selected backend, and verifies that the sandbox cannot open the actual `.env` and session files. A failed check exits nonzero; do not start the service until it passes.
@@ -90,7 +90,7 @@ The GA6 watcher is a separate systemd service on systemd hosts. Sign into GA6 on
 
 ```sh
 uv run playwright install chromium
-uv run tds-agent watch-login
+uv run python -m tds_agent.cli watch-login
 ```
 
 Complete Google/email sign-in in the opened browser. The command writes `data/browser-auth.json`, which contains login cookies and local storage and must be treated as a credential: do not commit, upload to a public location, or share it. The watcher requires `OPENAI_API_KEY`, `OPENAI_MODEL`, and `GITHUB_TOKEN` in the existing `/opt/tds-agent/.env`; it uses `WATCH_GITHUB_VISIBILITY` (public by default) without changing the Telegram agent's repository visibility. Set `WATCH_VISION_MODEL` to a provider-supported vision model if `OPENAI_MODEL` cannot interpret screenshots.
@@ -123,13 +123,13 @@ Before relying on the live watcher, run the no-LLM test on the VM. It opens a lo
 
 ```sh
 cd /opt/tds-agent
-sudo -u tds-agent /usr/local/bin/uv run --frozen tds-agent dry-run --appearance-delay 60
+sudo -u tds-agent /opt/tds-agent/.venv/bin/python -m tds_agent.cli dry-run --appearance-delay 60
 ```
 
 For an unattended VM run that continues after SSH/chat closes, start it as a transient systemd service and inspect its journal later:
 
 ```sh
-sudo systemd-run --unit=tds-ga6-dry-run --property=User=tds-agent --property=WorkingDirectory=/opt/tds-agent /usr/local/bin/uv run --frozen tds-agent dry-run --appearance-delay 60
+sudo systemd-run --unit=tds-ga6-dry-run --property=User=tds-agent --property=WorkingDirectory=/opt/tds-agent /opt/tds-agent/.venv/bin/python -m tds_agent.cli dry-run --appearance-delay 60
 sudo systemctl status tds-ga6-dry-run --no-pager
 sudo journalctl -u tds-ga6-dry-run -n 40 --no-pager
 ```
@@ -137,7 +137,7 @@ sudo journalctl -u tds-ga6-dry-run -n 40 --no-pager
 Once local detection and file verification pass, opt in to create a uniquely named **public** GitHub test repository using the protected `GITHUB_TOKEN` in `.env`, then verify its link opens:
 
 ```sh
-sudo -u tds-agent /usr/local/bin/uv run --frozen tds-agent dry-run --appearance-delay 5 --publish
+sudo -u tds-agent /opt/tds-agent/.venv/bin/python -m tds_agent.cli dry-run --appearance-delay 5 --publish
 ```
 
 Each run saves its sample and SQLite state in a unique directory under `/opt/tds-agent/data/dry-runs`. The public test repository contains only `chart-values.json`; remove the test repository from GitHub after verification if it is no longer needed.

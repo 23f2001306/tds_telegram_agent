@@ -10,7 +10,7 @@ Group=tds-agent
 WorkingDirectory=/opt/tds-agent
 Environment=PYTHONUNBUFFERED=1
 Environment=PLAYWRIGHT_BROWSERS_PATH=/opt/tds-agent/data/ms-playwright
-ExecStart=/usr/local/bin/uv run --frozen tds-agent watch
+ExecStart=/opt/tds-agent/.venv/bin/python -m tds_agent.cli watch
 Restart=always
 RestartSec=10
 UMask=0077

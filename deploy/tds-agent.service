@@ -9,7 +9,7 @@ User=tds-agent
 Group=tds-agent
 WorkingDirectory=/opt/tds-agent
 Environment=PYTHONUNBUFFERED=1
-ExecStart=/usr/local/bin/uv run --frozen tds-agent run
+ExecStart=/opt/tds-agent/.venv/bin/python -m tds_agent.cli run
 Restart=always
 RestartSec=5
 UMask=0077

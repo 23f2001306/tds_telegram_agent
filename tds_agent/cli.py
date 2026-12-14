@@ -42,7 +42,9 @@ async def _run(config: Config) -> None:
     try:
         await client.connect()
         if not await client.is_user_authorized():
-            raise RuntimeError("Telegram is not signed in; run `tds-agent sign-in` interactively first.")
+            raise RuntimeError(
+                "Telegram is not signed in; run `python -m tds_agent.cli sign-in` interactively first."
+            )
         await run_service(config, agent, gateway)
     finally:
         await client.disconnect()

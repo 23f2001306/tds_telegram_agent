@@ -176,7 +176,18 @@ class GitHubPublisher:
                     retries += 1
                     time.sleep(min(2**retries, 4))
                     continue
-                raise RuntimeError(f"GitHub API request failed with HTTP {exc.code}.") from None
+                details = ""
+                try:
+                    error_body = json.loads(exc.read(4096))
+                except (json.JSONDecodeError, UnicodeDecodeError, OSError):
+                    error_body = {}
+                if isinstance(error_body, dict):
+                    message = error_body.get("message")
+                    if isinstance(message, str) and message.strip():
+                        details = ": " + " ".join(message.split())[:400]
+                raise RuntimeError(
+                    f"GitHub API request failed with HTTP {exc.code}{details}."
+                ) from None
             except (urllib.error.URLError, TimeoutError, OSError) as exc:
                 if method == "GET" and retries < 2:
                     retries += 1

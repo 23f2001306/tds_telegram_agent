@@ -299,6 +299,29 @@ async def test_github_publisher_rejects_secret_paths_and_symlinks(tmp_path):
         await publisher.create_and_push(workspace, "safe-name", "", ["alias.txt"])
 
 
+def test_github_publisher_includes_api_error_message_without_credentials(monkeypatch):
+    import io
+    import urllib.error
+
+    def fail_request(_request, timeout):
+        assert timeout == 20
+        raise urllib.error.HTTPError(
+            "https://api.github.com/repos/student/repo/git/blobs",
+            409,
+            "Conflict",
+            {},
+            io.BytesIO(b'{"message":"Git data write conflict"}'),
+        )
+
+    monkeypatch.setattr("tds_agent.github.urllib.request.urlopen", fail_request)
+    publisher = GitHubPublisher("secret-token")
+
+    with pytest.raises(RuntimeError, match="HTTP 409: Git data write conflict") as error:
+        publisher._request("POST", "/repos/student/repo/git/blobs", {"content": "data"})
+
+    assert "secret-token" not in str(error.value)
+
+
 @pytest.mark.asyncio
 async def test_github_publish_tool_is_limited_to_one_attempt_per_task(tmp_path):
     model = FakeModel([None])

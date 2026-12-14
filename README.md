@@ -117,6 +117,31 @@ sudo journalctl -u tds-watcher -f
 It reads `WATCH_URL`, `WATCH_INTERVAL_SECONDS`, `WATCH_RELOAD_SECONDS`, `WATCH_NO_CHART_TEXT`, `WATCH_CHART_SELECTOR`, `WATCH_SANDBOX_WORKDIR`, `WATCH_GITHUB_VISIBILITY`, `WATCH_TASK_MAX_SECONDS`, and optional `WATCH_VISION_MODEL` from `.env`. Its persistent Chromium profile and `watcher.sqlite3` state database are under `/opt/tds-agent/data`; protect that directory as credential-bearing data. The watcher records each closed-to-open transition and processes a detected event once.
 A crash during a task is marked interrupted rather than replayed, avoiding duplicate public repositories or exam submissions.
 
+### Local dummy-chart dry run
+
+Before relying on the live watcher, run the no-LLM test on the VM. It opens a local page where a chart appears after a delay, detects it with the watcher's chart detector, extracts five known values, writes and verifies `chart-values.json`, and exercises persisted event completion/interruption handling. It never visits GA6 or submits answers. Without `--publish`, it makes no GitHub calls:
+
+```sh
+cd /opt/tds-agent
+sudo -u tds-agent /usr/local/bin/uv run --frozen tds-agent dry-run --appearance-delay 60
+```
+
+For an unattended VM run that continues after SSH/chat closes, start it as a transient systemd service and inspect its journal later:
+
+```sh
+sudo systemd-run --unit=tds-ga6-dry-run --property=User=tds-agent --property=WorkingDirectory=/opt/tds-agent /usr/local/bin/uv run --frozen tds-agent dry-run --appearance-delay 60
+sudo systemctl status tds-ga6-dry-run --no-pager
+sudo journalctl -u tds-ga6-dry-run -n 40 --no-pager
+```
+
+Once local detection and file verification pass, opt in to create a uniquely named **public** GitHub test repository using the protected `GITHUB_TOKEN` in `.env`, then verify its link opens:
+
+```sh
+sudo -u tds-agent /usr/local/bin/uv run --frozen tds-agent dry-run --appearance-delay 5 --publish
+```
+
+Each run saves its sample and SQLite state in a unique directory under `/opt/tds-agent/data/dry-runs`. The public test repository contains only `chart-values.json`; remove the test repository from GitHub after verification if it is no longer needed.
+
 Task text and model answers are not logged. SQLite task records and the Telegram session live below `/opt/tds-agent/data`.
 
 ## Sandbox boundaries and operational notes

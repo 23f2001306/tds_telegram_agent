@@ -8,6 +8,7 @@ from pathlib import Path
 from .agent import TaskAgent
 from .config import Config
 from .doctor import print_doctor
+from .dry_run import run_dry_run
 from .model import Model
 from .sandbox import DockerSandbox, Sandbox, UserSandbox
 from .store import TaskStore
@@ -63,11 +64,16 @@ async def _doctor(config: Config) -> bool:
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="tds-agent")
-    parser.add_argument("command", choices=["run", "sign-in", "list-groups", "doctor", "watch", "watch-login"])
+    parser.add_argument(
+        "command",
+        choices=["run", "sign-in", "list-groups", "doctor", "watch", "watch-login", "dry-run"],
+    )
+    parser.add_argument("--appearance-delay", type=int, default=10)
+    parser.add_argument("--publish", action="store_true")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     try:
-        config = Config.from_env(require_telegram=args.command not in {"watch", "watch-login"})
+        config = Config.from_env(require_telegram=args.command not in {"watch", "watch-login", "dry-run"})
         if args.command in {"run", "doctor"}:
             config.require_runtime()
         if args.command == "sign-in":
@@ -83,6 +89,14 @@ def main() -> None:
         elif args.command == "watch-login":
             config.require_watch_url()
             asyncio.run(run_watch_login(config))
+        elif args.command == "dry-run":
+            asyncio.run(
+                run_dry_run(
+                    config,
+                    appearance_delay_seconds=args.appearance_delay,
+                    publish=args.publish,
+                )
+            )
         else:
             asyncio.run(_run(config))
     except ValueError as exc:

@@ -79,16 +79,33 @@ class TaskAgent:
         self.send_lock = asyncio.Lock()
         self.workspace = sandbox.workdir.resolve()
 
-    async def _rate_limited_send(self, destination: str, text: str, file_path: Path | None = None, caption: str = "") -> Any:
+    async def _rate_limited_send(
+        self,
+        destination: str,
+        text: str,
+        file_path: Path | None = None,
+        caption: str = "",
+        reply_to: int | None = None,
+    ) -> Any:
         if destination not in {"bot", "group", "saved"}:
             raise ValueError("Destination is not allowlisted")
         async with self.send_lock:
             await asyncio.sleep(max(0, 1.2 - (time.monotonic() - self.last_send)))
-            result = await self.telegram.send(destination, text=text, file_path=file_path, caption=caption)
+            result = await self.telegram.send(
+                destination, text=text, file_path=file_path, caption=caption, reply_to=reply_to
+            )
             self.last_send = time.monotonic()
             return result
 
-    async def _reviewed_send(self, task: str, destination: str, text: str, file_path: Path | None = None, caption: str = "") -> Any:
+    async def _reviewed_send(
+        self,
+        task: str,
+        destination: str,
+        text: str,
+        file_path: Path | None = None,
+        caption: str = "",
+        reply_to: int | None = None,
+    ) -> Any:
         proposed = text
         if file_path is not None:
             data = file_path.read_bytes()
@@ -106,13 +123,25 @@ class TaskAgent:
             )
         approved, reason = await self.model.review(task, proposed)
         if approved:
-            return await self._rate_limited_send(destination, text, file_path, caption)
+            return await self._rate_limited_send(destination, text, file_path, caption, reply_to)
         LOG.info("Reviewer rejected a proposed send.")
         raise ValueError("Reviewer rejected send: " + reason[:300])
 
-    async def _tools(self, task_id: int, task_text: str, *, track_status: bool = True) -> dict[str, Any]:
+    async def _tools(
+        self,
+        task_id: int,
+        task_text: str,
+        *,
+        track_status: bool = True,
+        reply_to_id: int | None = None,
+    ) -> dict[str, Any]:
         review_rejections = 0
         repo_publish_attempted = False
+        if not getattr(self.telegram, "test_mode", False):
+            if reply_to_id is None:
+                reply_to_id = task_id
+        else:
+            reply_to_id = None
 
         async def run_python(code: str) -> str:
             async with self.execution_slots:
@@ -136,7 +165,12 @@ class TaskAgent:
             try:
                 if destination == "bot" and track_status:
                     self.store.set_status(task_id, "sending")
-                result = await self._reviewed_send(task_text, destination, text[:4000])
+                result = await self._reviewed_send(
+                    task_text,
+                    destination,
+                    text[:4000],
+                    reply_to=reply_to_id if destination == "bot" else None,
+                )
             except ValueError as exc:
                 if str(exc).startswith("Reviewer rejected send:"):
                     review_rejections += 1
@@ -157,7 +191,14 @@ class TaskAgent:
             try:
                 if destination == "bot" and track_status:
                     self.store.set_status(task_id, "sending")
-                result = await self._reviewed_send(task_text, destination, "", resolved, caption[:1000])
+                result = await self._reviewed_send(
+                    task_text,
+                    destination,
+                    "",
+                    resolved,
+                    caption[:1000],
+                    reply_to=reply_to_id if destination == "bot" else None,
+                )
             except ValueError as exc:
                 if str(exc).startswith("Reviewer rejected send:"):
                     review_rejections += 1
@@ -245,7 +286,8 @@ class TaskAgent:
             )
             if summary.strip() and not self.store.has_answer(message_id):
                 self.store.set_status(message_id, "sending")
-                answer = await self._reviewed_send(text, "bot", summary[:4000])
+                reply_to = None if getattr(self.telegram, "test_mode", False) else message_id
+                answer = await self._reviewed_send(text, "bot", summary[:4000], reply_to=reply_to)
                 if answer is not None and getattr(answer, "id", None):
                     self.store.set_answer(message_id, answer.id)
             self.store.set_status(message_id, "summarizing", summary[:2000])
@@ -254,7 +296,7 @@ class TaskAgent:
         except Exception as exc:
             previous_status = self.store.status(message_id)
             self.store.set_status(message_id, "failed", type(exc).__name__)
-            LOG.error("Task %s failed (%s)", message_id, type(exc).__name__)
+            LOG.error("Task %s failed (%s): %s", message_id, type(exc).__name__, str(exc)[:300])
             try:
                 note = " A Telegram send may have reached the bot; check before retrying." if previous_status in {"sending", "summarizing"} else ""
                 await self._reviewed_send(text, "saved", f"Task {message_id} failed: {type(exc).__name__}.{note}")
@@ -304,7 +346,9 @@ class TaskAgent:
                 remaining = min(self.config.task_max_seconds, row[1] - time.time() - 15)
                 if remaining <= 0:
                     raise TimeoutError("No correction time remains before the task deadline")
-                tools = await self._tools(task_id, task, track_status=False)
+                tools = await self._tools(
+                    task_id, task, track_status=False, reply_to_id=feedback_id
+                )
                 await asyncio.wait_for(
                     run_model_loop(self.model, task, tools, self.config.max_tool_calls),
                     timeout=remaining,

@@ -6,6 +6,7 @@ A persistent Telethon user-account worker for tasks delivered by `@tdsiitmbot`. 
 
 - Accepts task starts only from the resolved `@tdsiitmbot` account. Messages from the P2 group are passed to the model as untrusted context and never start tasks.
 - Gives the model isolated Python, shell, message read/send, file send, wait-for-message, bot-button, image-inspection, and optional GitHub publishing tools. Bot sends/files and Saved Messages reports are reviewed before sending.
+- Threads task-bot answers to the originating task message and correction replies to the bot feedback being addressed. A temporary Git repository stays local unless the task explicitly asks for GitHub publishing.
 - When configured, can create one repository per task under the authenticated GitHub account and push only explicitly selected workspace files. Repository visibility is operator-controlled and defaults to private.
 - Includes an independent Playwright watcher service for the GA6 page. When a chart opens, it gives the configured model scoped browser controls and an isolated sandbox, publishes selected files to one GitHub repository, places the repository URL in the exam answer, and saves once for grader confirmation. It does not open or reuse the Telegram session.
 - Keeps task IDs, status, deadlines, sent-message IDs, and completion summaries in SQLite. It ignores duplicate bot message IDs, resumes pending unexpired work after restart, routes bot replies that quote a recorded answer to that task, and caps corrections.
@@ -164,6 +165,16 @@ uv run pytest
 ```
 
 Tests use fake Telegram/model interfaces and a fake sandbox for the sample task; they cover correct hashing and send flow, reviewer rejection and correction, transient model API failure retry, duplicate task IDs, group prompt injection, and both production backend command configurations. The production backends are tested for real by the Linux installer when available; the tests do not claim a simulated container or user account is a real isolation test.
+
+To run one real task through the configured model, reviewer, sandbox, and Telegram account without contacting `@tdsiitmbot`, use the one-shot test command on the VM:
+
+```sh
+sudo systemctl stop tds-agent
+sudo -H -u tds-agent sh -c 'cd /opt/tds-agent && /opt/tds-agent/.venv/bin/python -m tds_agent.cli telegram-test --task "Compute 2 + 2 and report the result."'
+sudo systemctl start tds-agent
+```
+
+Stop the service first so it releases the shared Telethon session. The test uses the configured models and sandbox, disables GitHub publishing, redirects every Telegram destination to your account's Saved Messages, and stores task state in a separate `*.telegram-test.sqlite3` database. It tests a manually supplied task and outbound Telegram delivery; it does not test the live bot-message listener. The sandbox workspace is still the configured shared workspace.
 
 ## Verification report for this delivery
 

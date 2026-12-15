@@ -15,15 +15,20 @@ LOG = logging.getLogger(__name__)
 
 
 class TelegramGateway:
-    def __init__(self, client: TelegramClient, bot: Any, group: Any, workspace: Path):
+    def __init__(
+        self, client: TelegramClient, bot: Any, group: Any, workspace: Path, *, test_mode: bool = False
+    ):
         self.client = client
         self.bot = bot
         self.group = group
         self.workspace = workspace
+        self.test_mode = test_mode
         self.incoming: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
 
     def entity(self, destination: str) -> Any:
-        return {"bot": self.bot, "group": self.group, "saved": "me"}[destination]
+        entities = {"bot": self.bot, "group": self.group, "saved": "me"}
+        entity = entities[destination]
+        return "me" if self.test_mode else entity
 
     async def _call(self, operation: Any) -> Any:
         for attempt in range(3):
@@ -39,11 +44,22 @@ class TelegramGateway:
                 await asyncio.sleep(0.5 * (2**attempt))
         raise RuntimeError("Telegram retry limit reached")
 
-    async def send(self, destination: str, text: str, file_path: Path | None = None, caption: str = "") -> Any:
+    async def send(
+        self,
+        destination: str,
+        text: str,
+        file_path: Path | None = None,
+        caption: str = "",
+        reply_to: int | None = None,
+    ) -> Any:
         entity = self.entity(destination)
         if file_path is not None:
-            return await self._call(lambda: self.client.send_file(entity, str(file_path), caption=caption or None))
-        return await self._call(lambda: self.client.send_message(entity, text))
+            return await self._call(
+                lambda: self.client.send_file(
+                    entity, str(file_path), caption=caption or None, reply_to=reply_to
+                )
+            )
+        return await self._call(lambda: self.client.send_message(entity, text, reply_to=reply_to))
 
     async def read(self, destination: str, limit: int) -> str:
         messages = await self._call(lambda: self.client.get_messages(self.entity(destination), limit=limit))

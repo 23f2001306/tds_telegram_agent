@@ -281,7 +281,14 @@ class TaskAgent:
             context = await self.telegram.read("group", 10)
             tools = await self._tools(message_id, text)
             summary = await asyncio.wait_for(
-                run_model_loop(self.model, text, tools, self.config.max_tool_calls, additional_context=context),
+                run_model_loop(
+                    self.model,
+                    text,
+                    tools,
+                    self.config.max_tool_calls,
+                    additional_context=context,
+                    telegram_test_mode=getattr(self.telegram, "test_mode", False),
+                ),
                 timeout=min(remaining, self.config.task_max_seconds),
             )
             if summary.strip() and not self.store.has_answer(message_id):
@@ -350,7 +357,13 @@ class TaskAgent:
                     task_id, task, track_status=False, reply_to_id=feedback_id
                 )
                 await asyncio.wait_for(
-                    run_model_loop(self.model, task, tools, self.config.max_tool_calls),
+                    run_model_loop(
+                        self.model,
+                        task,
+                        tools,
+                        self.config.max_tool_calls,
+                        telegram_test_mode=getattr(self.telegram, "test_mode", False),
+                    ),
                     timeout=remaining,
                 )
             except Exception as exc:
